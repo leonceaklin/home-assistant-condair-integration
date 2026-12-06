@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DOMAIN
-from .api import CondairApi
+from .api import CondairApi, CondairError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,8 +38,8 @@ async def async_setup_entry(
 
         try:
             datapoints = await api.get_latest_datapoints(unique_id)
-            has_temp = datapoints["temperature_avg"] is not None
-            has_humidity = datapoints["humidity_avg"] is not None
+            has_temp = datapoints.get("temperature_avg") is not None
+            has_humidity = datapoints.get("humidity_avg") is not None
 
             if not has_temp and not has_humidity:
                 _LOGGER.info(
@@ -88,7 +88,16 @@ class CondairTemperatureSensor(SensorEntity):
 
     async def async_update(self) -> None:
         """Periodically fetch from api.get_latest_datapoints(uniqueId)."""
-        data = await self._api.get_latest_datapoints(self._unique_id)
+        try:
+            data = await self._api.get_latest_datapoints(self._unique_id)
+        except CondairError as err:
+            if self._attr_available:
+                _LOGGER.warning("Condair update failed for %s: %s", self.name, err)
+            self._attr_available = False
+            return
+        if not self._attr_available:
+            _LOGGER.info("Condair connection restored for %s", self.name)
+        self._attr_available = True
         self._temp_value = data.get("temperature_avg", None)
 
     @property
@@ -122,7 +131,16 @@ class CondairHumiditySensor(SensorEntity):
         self._humidity_value = None
 
     async def async_update(self) -> None:
-        data = await self._api.get_latest_datapoints(self._unique_id)
+        try:
+            data = await self._api.get_latest_datapoints(self._unique_id)
+        except CondairError as err:
+            if self._attr_available:
+                _LOGGER.warning("Condair update failed for %s: %s", self.name, err)
+            self._attr_available = False
+            return
+        if not self._attr_available:
+            _LOGGER.info("Condair connection restored for %s", self.name)
+        self._attr_available = True
         self._humidity_value = data.get("humidity_avg", None)
 
     @property

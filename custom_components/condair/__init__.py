@@ -5,8 +5,9 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
-from .api import CondairApi
+from .api import CondairApi, CondairConnectionError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -40,10 +41,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return False
 
     api = CondairApi()
-    success = await api.authenticate(username, password)
+    try:
+        success = await api.authenticate(username, password)
+    except CondairConnectionError as err:
+        await api.close_session()
+        # Network/API outage (e.g. right after an HA restart): let HA retry setup.
+        raise ConfigEntryNotReady(f"Condair Cloud not reachable: {err}") from err
     if not success:
-        _LOGGER.error("Failed to authenticate with Condair API; setup aborted.")
-        return False
+        await api.close_session()
+        raise ConfigEntryAuthFailed("Condair credentials were rejected")
 
     # If we reach here, authentication succeeded, so we store the API instance
     hass.data.setdefault(DOMAIN, {})

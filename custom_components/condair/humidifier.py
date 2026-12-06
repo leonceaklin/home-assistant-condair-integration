@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DOMAIN
-from .api import CondairApi
+from .api import CondairApi, CondairError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -103,7 +103,16 @@ class CondairHumidifierEntity(HumidifierEntity):
             )
             return
 
-        data = await self._api.get_latest_datapoints(self._unique_id)
+        try:
+            data = await self._api.get_latest_datapoints(self._unique_id)
+        except CondairError as err:
+            if self._attr_available:
+                _LOGGER.warning("Condair update failed for %s: %s", self.name, err)
+            self._attr_available = False
+            return
+        if not self._attr_available:
+            _LOGGER.info("Condair connection restored for %s", self.name)
+        self._attr_available = True
 
         if "is_on" in data:
             self._is_on = data["is_on"]
