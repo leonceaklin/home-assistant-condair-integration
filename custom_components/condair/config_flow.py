@@ -10,7 +10,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from .api import CondairApi
+from .api import CondairApi, CondairConnectionError
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -27,15 +27,22 @@ class InvalidAuth(HomeAssistantError):
     """Error to indicate invalid credentials."""
 
 
+class CannotConnect(HomeAssistantError):
+    """Error to indicate the API could not be reached."""
+
+
 async def validate_input(hass: HomeAssistant, data: dict) -> dict:
     """Validate the user input by doing a one-time login with an ephemeral session.
     If it fails, raise InvalidAuth.
     """
     async with aiohttp.ClientSession() as session:
         ephemeral_api = CondairApi(session=session)
-        success = await ephemeral_api.authenticate(
-            data[CONF_USERNAME], data[CONF_PASSWORD]
-        )
+        try:
+            success = await ephemeral_api.authenticate(
+                data[CONF_USERNAME], data[CONF_PASSWORD]
+            )
+        except CondairConnectionError as err:
+            raise CannotConnect from err
     if not success:
         raise InvalidAuth
 
@@ -55,6 +62,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 info = await validate_input(self.hass, user_input)
             except InvalidAuth:
                 errors["base"] = "invalid_auth"
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
             except Exception:  # pylint: disable=broad-except
                 _LOGGER.exception("Unexpected exception in config flow")
                 errors["base"] = "unknown"
